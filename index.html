@@ -101,6 +101,20 @@
   .link-btn.x{background:var(--ink);color:#fff;}
   .link-btn.img-save{background:var(--blue-bg);color:var(--blue);}
   .link-btn:hover, .mini-copy:hover{opacity:0.85;}
+  /* 2026-12-07：1タップでInstagramへ（画像＋文章）。従来の2ボタンは下に小さく残す */
+  .caption-actions.stack{flex-direction:column;gap:5px;}
+  .link-btn.primary{padding:11px 8px;font-size:13px;font-weight:700;}
+  .link-btn.primary:disabled{opacity:0.55 !important;}
+  .sub-actions{display:flex;gap:6px;}
+  .sub-actions .link-btn{padding:6px 6px;font-size:11px;font-weight:500;}
+  /* 投稿先から戻った時の「投稿できましたか？」確認 */
+  .confirm-sheet{position:fixed;inset:0;background:rgba(20,24,30,0.45);z-index:180;display:flex;align-items:flex-end;justify-content:center;}
+  .confirm-sheet[hidden]{display:none;}
+  .confirm-box{background:var(--card);width:100%;max-width:480px;border-radius:14px 14px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;box-shadow:0 -6px 24px rgba(0,0,0,0.2);}
+  .confirm-title{font-weight:700;font-size:15px;text-align:center;}
+  .confirm-item{font-size:11.5px;color:var(--ink-soft);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .confirm-box .btn-approve{padding:14px 12px;font-size:14px;}
+  .confirm-sub{background:var(--gray-bg);color:var(--ink);padding:11px 12px;font-size:13px;}
 
   .decision-row{flex:0 0 auto;}
   .btn-row{display:flex;gap:7px;}
@@ -200,6 +214,16 @@
 </div>
 
 <div id="toast-wrap"></div>
+
+<div id="confirm-sheet" class="confirm-sheet" hidden>
+  <div class="confirm-box">
+    <div class="confirm-title" id="confirm-title">投稿できましたか？</div>
+    <div class="confirm-item" id="confirm-item"></div>
+    <button class="btn-approve" onclick="confirmPosted()">✅ 投稿完了にする（次の商品へ）</button>
+    <button class="confirm-sub" id="confirm-other" onclick="confirmOtherPlatform()">続けてXにも投稿する</button>
+    <button class="confirm-sub" onclick="closeConfirm()">まだ／やり直す</button>
+  </div>
+</div>
 
 <div id="settings-overlay">
   <div class="settings-box">
@@ -309,8 +333,9 @@
       <li>決まった時間（現在は17〜18時ごろ）に自動でeBayの出品をチェックし、条件に合う商品があればメールで知らせます。</li>
       <li>メールのリンク（またはこのURLをブックマークして直接開く）→パスワードを入力すると、その日の候補が1件ずつ表示されます。</li>
       <li>Instagram／Xタブを切り替えて投稿文を確認します。</li>
-      <li>「🔗 コピーして開く」を押すと、投稿文をコピーしつつInstagram／Xが開きます。あとは自分の手で貼り付けて投稿してください（自動投稿はしません）。</li>
-      <li>投稿し終えたら「投稿完了にする」を押します。投稿しない場合は「見送る」を押してください。</li>
+      <li>Instagramは「📤 Instagramで投稿」を押すと、投稿文がコピーされ、共有画面が開きます。「Instagram」を選ぶと枠付きの画像が入った状態で投稿画面が開くので、文章を貼り付けて投稿してください。</li>
+      <li>Xは「🔗 コピーしてXを開く」を押すと、投稿文が入った状態でXが開きます（自動投稿はしません）。</li>
+      <li>投稿してアプリに戻ると「投稿できましたか？」と聞かれるので、「投稿完了にする」を押すと次の商品に進みます。投稿しない場合は「見送る」を押してください。</li>
     </ol>
 
     <h3>カードの見方</h3>
@@ -325,7 +350,7 @@
       <li>本文欄はドラッグして一部だけ選択・コピーもできます（📋ボタンは全文コピー用）</li>
       <li>ハッシュタグはAIが商品の特徴に合わせて自動生成し、本文の一番最後に付きます</li>
       <li>文字数が多すぎる場合は自動で末尾が省略されます（上限は⚙️設定から変更できます）</li>
-      <li>Instagramの時だけ「🖼️ 画像を保存」で、商品写真に枠を重ねた投稿用画像を保存できます</li>
+      <li>うまく共有できない時は、下の小さいボタン（「画像だけ保存」「コピーしてInstagramを開く」）で従来どおり投稿できます</li>
     </ul>
 
     <h3>「見送る」と「投稿完了にする」の違い</h3>
@@ -940,9 +965,18 @@
     // 自体はInstagram側の仕様上どうしても自動化できないため、そこは手動になる）。
     // 画像の保存はInstagram投稿のときだけ表示する（X投稿には画像を添付しない）。
     // 2026-09-12〜：左から順に操作すればよいよう、「画像を保存」→「コピーしてInstagramを開く」の順に変更。
+    // 【2026-12-07】Instagramは「📤 Instagramで投稿」1回で済むようにした：投稿文をコピーし、
+    // 枠付き画像を共有シートでInstagramに直接渡す（写真フォルダへの保存→Instagramで写真を選ぶ、の
+    // 手間がなくなる）。画像はカード表示時に裏で作っておく（prepareImage）。共有できない環境や
+    // うまくいかない時のために、従来の2つのボタンも下に小さく残す。
+    const igReady = isImageReady(c);
     const actions = p === 'ig'
-      ? `<button type="button" class="link-btn img-save" data-id="${c.id}" onclick="saveImageForId(this.dataset.id)">🖼️ 画像を保存</button><button type="button" class="link-btn ig" data-id="${c.id}" data-platform="ig" onclick="copyCaption(this,{silent:true});openInstagramApp('${igHref.replace(/'/g, "\\'")}')">🔗 コピーしてInstagramを開く</button>`
-      : `<a class="link-btn x" data-id="${c.id}" data-platform="x" href="${buildXIntentUrl(c)}" target="_blank" rel="noopener" onclick="copyCaption(this,{silent:true})">🔗 コピーしてXを開く</a>`;
+      ? `<button type="button" class="link-btn ig primary" id="ig-share-${c.id}" ${igReady ? '' : 'disabled'} onclick="shareToInstagram('${c.id}')">${igReady ? '📤 Instagramで投稿（画像＋文章）' : '⏳ 画像を準備中…'}</button>
+         <div class="sub-actions">
+           <button type="button" class="link-btn img-save" data-id="${c.id}" onclick="saveImageForId(this.dataset.id)">🖼️ 画像だけ保存</button>
+           <button type="button" class="link-btn" data-id="${c.id}" data-platform="ig" onclick="copyCaption(this,{silent:true});expectReturn('${c.id}','ig');openInstagramApp('${igHref.replace(/'/g, "\\'")}')">🔗 コピーしてInstagramを開く</button>
+         </div>`
+      : `<a class="link-btn x" data-id="${c.id}" data-platform="x" href="${buildXIntentUrl(c)}" target="_blank" rel="noopener" onclick="copyCaption(this,{silent:true});expectReturn('${c.id}','x')">🔗 コピーしてXを開く</a>`;
 
     return `
     <div class="candidate ${decidedClass}" id="card-${c.id}">
@@ -976,7 +1010,7 @@
           <div class="caption-box-text"><span class="caption-inline-tools">${charCountHtml}<button class="mini-copy" data-id="${c.id}" data-platform="${p}" onclick="copyCaption(this)" title="コピー">📋</button></span>${captionText}</div>
         </div>
 
-        <div class="caption-actions">${actions}</div>
+        <div class="caption-actions ${p === 'ig' ? 'stack' : ''}">${actions}</div>
 
         <div class="decision-row">
           ${ d
@@ -1075,46 +1109,186 @@
   // 長辺を1080pxに合わせて書き出す方式に変更。枠画像も同じ縦横比に合わせて
   // 引き伸ばして重ねる（枠は元が正方形想定の線幅の細い枠のため、多少の引き伸ばしでも
   // 見た目への影響は小さい）。
-  function compositeAndSaveImage(c){
-    const productImg = new Image();
-    productImg.crossOrigin = 'anonymous';
-    productImg.onload = () => {
-      const maxSide = 1080;
-      let w, h;
-      if (productImg.width >= productImg.height) {
-        w = maxSide;
-        h = Math.round(maxSide * productImg.height / productImg.width);
-      } else {
-        h = maxSide;
-        w = Math.round(maxSide * productImg.width / productImg.height);
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = w; canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(productImg, 0, 0, w, h);
-      if (frameDataUrl){
-        const frameImg = new Image();
-        frameImg.onload = () => { ctx.drawImage(frameImg, 0, 0, w, h); finishSaveImage(canvas, true); };
-        frameImg.onerror = () => { showToast('枠画像の読み込みに失敗しました。枠なしで保存します', 'skip'); finishSaveImage(canvas, false); };
-        frameImg.src = frameDataUrl;
-      } else {
-        finishSaveImage(canvas, false);
-      }
-    };
-    productImg.onerror = () => showToast('商品画像の読み込みに失敗しました', 'skip');
-    productImg.src = c.image;
+  // 投稿用画像（商品写真＋枠）を作る。結果は商品ごとに取っておき、同じ商品で何度でも使い回す。
+  // 戻り値：Promise<{ file: File, framed: boolean }>
+  const imageCache = new Map();
+  function imageKey(c){ return c.id + '|' + c.image + '|' + (frameDataUrl ? frameDataUrl.length : 0); }
+  function isImageReady(c){ const e = imageCache.get(imageKey(c)); return !!(e && e.file); }
+
+  function prepareImage(c){
+    if (!c) return Promise.resolve(null);
+    const key = imageKey(c);
+    const cached = imageCache.get(key);
+    if (cached) return cached.promise;
+    const entry = {};
+    entry.promise = composePostImage(c).then(r => {
+      entry.file = r.file; entry.framed = r.framed;
+      updateShareButton(c);
+      return r;
+    }).catch(err => {
+      imageCache.delete(key); // 次に表示した時にもう一度試す
+      updateShareButton(c, true);
+      throw err;
+    });
+    entry.promise.catch(() => {});
+    imageCache.set(key, entry);
+    return entry.promise;
   }
 
-  function finishSaveImage(canvas, framed){
-    canvas.toBlob(async blob => {
-      if (!blob){ showToast('画像の生成に失敗しました', 'skip'); return; }
+  // 画像ができたら、表示中のカードのボタンを押せる状態にする（カード全体は描き直さない）
+  function updateShareButton(c, failed){
+    const btn = document.getElementById('ig-share-' + c.id);
+    if (!btn) return;
+    if (failed){
+      btn.disabled = false;
+      btn.textContent = '📤 Instagramで投稿（画像の準備に失敗。押すと再試行）';
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = '📤 Instagramで投稿（画像＋文章）';
+  }
+
+  function composePostImage(c){
+    return new Promise((resolve, reject) => {
+      const productImg = new Image();
+      productImg.crossOrigin = 'anonymous';
+      productImg.onload = () => {
+        const maxSide = 1080;
+        let w, h;
+        if (productImg.width >= productImg.height) {
+          w = maxSide;
+          h = Math.round(maxSide * productImg.height / productImg.width);
+        } else {
+          h = maxSide;
+          w = Math.round(maxSide * productImg.width / productImg.height);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(productImg, 0, 0, w, h);
+        const toFile = (framed) => canvas.toBlob(blob => {
+          if (!blob){ reject(new Error('画像の生成に失敗しました')); return; }
+          resolve({ file: new File([blob], 'post-' + c.id + '.jpg', { type: 'image/jpeg' }), framed: framed });
+        }, 'image/jpeg', 0.95);
+        if (frameDataUrl){
+          const frameImg = new Image();
+          frameImg.onload = () => { ctx.drawImage(frameImg, 0, 0, w, h); toFile(true); };
+          frameImg.onerror = () => toFile(false);
+          frameImg.src = frameDataUrl;
+        } else {
+          toFile(false);
+        }
+      };
+      productImg.onerror = () => reject(new Error('商品画像の読み込みに失敗しました'));
+      productImg.src = c.image;
+    });
+  }
+
+  // 「🖼️ 画像だけ保存」（従来の方法）
+  function compositeAndSaveImage(c){
+    prepareImage(c).then(r => {
+      if (!r) return;
+      if (!r.framed && frameDataUrl) showToast('枠画像の読み込みに失敗しました。枠なしで保存します', 'skip');
+      saveImageFile(r.file, r.framed);
+    }).catch(err => showToast(err.message || '画像の生成に失敗しました', 'skip'));
+  }
+
+  // 「📤 Instagramで投稿」：投稿文をコピーしてから、枠付き画像を共有シートで渡す。
+  // 共有シートは押した直後でないと開けない（ブラウザの決まり）ため、画像は前もって作っておく。
+  function shareToInstagram(id){
+    const c = CANDIDATES.find(x => x.id === id);
+    if (!c) return;
+    const entry = imageCache.get(imageKey(c));
+    if (!entry || !entry.file){
+      showToast('画像を準備しています。数秒後にもう一度押してください', 'skip');
+      prepareImage(c);
+      return;
+    }
+    const text = buildInstagramCaption(c).text;
+    const copied = (navigator.clipboard && navigator.clipboard.writeText)
+      ? navigator.clipboard.writeText(text).then(() => true, () => false)
+      : Promise.resolve(false);
+    const file = entry.file;
+    if (!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] }))){
+      // 共有シートが使えない環境（主にPC）：従来どおり画像を保存してInstagramを開く
+      copied.then(ok => {
+        showToast(ok ? '投稿文をコピーしました。保存した画像を選んで投稿してください' : '画像を保存しました。投稿文は📋でコピーしてください', ok ? 'success' : 'skip');
+      });
+      saveImageFile(file, entry.framed);
+      expectReturn(c.id, 'ig');
+      return;
+    }
+    expectReturn(c.id, 'ig');
+    navigator.share({ files: [file] }).catch(err => {
+      if (pendingConfirm && pendingConfirm.id === c.id) pendingConfirm = null;
+      if (err && err.name === 'AbortError') return; // 共有をやめた
+      showToast('共有できませんでした（' + (err && err.message ? err.message : err) + '）。下の小さいボタンから投稿してください', 'skip');
+    });
+    copied.then(ok => {
+      showToast(ok
+        ? '投稿文をコピーしました。「Instagram」を選び、文章を貼り付けて投稿してください'
+        : '投稿文のコピーに失敗しました。📋で本文をコピーしてください', ok ? 'success' : 'skip');
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 投稿先（Instagram／X）から戻った時に「投稿できましたか？」と聞く（2026-12-07追加）。
+  // 以前は戻ってから「投稿完了にする」ボタンを探して押す必要があった。
+  // ------------------------------------------------------------------
+  let pendingConfirm = null; // { id, platform, at }
+  function expectReturn(id, platform){
+    pendingConfirm = { id: id, platform: platform, at: Date.now() };
+  }
+
+  function maybeShowConfirm(){
+    if (!pendingConfirm) return false;
+    // 押してすぐ戻ってきた（共有シートを閉じただけ等）場合は聞かない
+    if (Date.now() - pendingConfirm.at < 4000) return false;
+    const c = CANDIDATES.find(x => x.id === pendingConfirm.id);
+    if (!c || state.decisions[c.id]){ pendingConfirm = null; return false; }
+    const label = pendingConfirm.platform === 'ig' ? 'Instagram' : 'X';
+    document.getElementById('confirm-title').textContent = label + 'に投稿できましたか？';
+    document.getElementById('confirm-item').textContent = c.name;
+    document.getElementById('confirm-other').textContent = pendingConfirm.platform === 'ig' ? '続けてXにも投稿する' : '続けてInstagramにも投稿する';
+    document.getElementById('confirm-sheet').hidden = false;
+    return true;
+  }
+
+  function closeConfirm(){
+    pendingConfirm = null;
+    document.getElementById('confirm-sheet').hidden = true;
+  }
+
+  function confirmPosted(){
+    const p = pendingConfirm;
+    closeConfirm();
+    if (!p) return;
+    const idx = CANDIDATES.findIndex(x => x.id === p.id);
+    if (idx >= 0) state.index = idx;
+    handlePosted(p.id);
+  }
+
+  // 投稿完了にはせず、もう一方のSNSのタブに切り替える
+  function confirmOtherPlatform(){
+    const p = pendingConfirm;
+    closeConfirm();
+    if (!p) return;
+    const idx = CANDIDATES.findIndex(x => x.id === p.id);
+    if (idx >= 0) state.index = idx;
+    state.platform = p.platform === 'ig' ? 'x' : 'ig';
+    render();
+  }
+
+  function saveImageFile(file, framed){
+    (async () => {
+      const blob = file;
 
       // このプレビュー画面（Artifact）で開いている場合はdownloadsケーパビリティ経由で保存ダイアログを出す。
       if (window.claude && typeof window.claude.use === 'function'){
         try {
           const downloads = await window.claude.use('downloads');
           if (downloads){
-            await downloads.save({ filename: 'post-image.png', data: blob });
+            await downloads.save({ filename: file.name, data: blob });
             showToast(framed ? '画像を保存しました（枠あり）' : '画像を保存しました（枠は未設定）', 'success');
             return;
           }
@@ -1127,7 +1301,6 @@
       // スマホ（iOS Safari／Androidブラウザ）は共有シートから直接「画像を保存」を選べるので、
       // それが使える場合はこちらを優先する（長押し保存より確実で分かりやすいため。2026-09-02追加）。
       try {
-        const file = new File([blob], 'post-image.png', { type: 'image/png' });
         if (navigator.canShare && navigator.canShare({ files: [file] })){
           await navigator.share({ files: [file] });
           showToast('共有画面が開いたら「画像を保存」を選んでください', 'success');
@@ -1142,7 +1315,7 @@
       // iOS Safariの一部バージョン等、それでも保存できない場合の保険として新規タブも開いておく。
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = 'post-image.png';
+      a.href = url; a.download = file.name;
       document.body.appendChild(a); a.click(); a.remove();
 
       const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
@@ -1153,7 +1326,7 @@
         showToast(framed ? '画像を保存しました（枠あり）' : '画像を保存しました（枠は未設定）', 'success');
       }
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }, 'image/png');
+    })();
   }
 
   // ------------------------------------------------------------------
@@ -1246,6 +1419,10 @@
     } else {
       const c = CANDIDATES[state.index];
       document.getElementById('card-wrap').innerHTML = candidateCardHtml(c);
+      // Instagram用の画像を裏で作っておく（表示中の商品と次の商品）
+      prepareImage(c);
+      const next = CANDIDATES.slice(state.index + 1).find(x => !state.decisions[x.id]);
+      if (next) prepareImage(next);
     }
 
     renderDots();
@@ -1508,7 +1685,10 @@
     flushPendingMarks();
     if (pendingRun){ startPolling(); return; }
     if (loadState === 'loading') return;
-    if (loadState === 'ready') render();
+    if (loadState === 'ready'){
+      render();
+      maybeShowConfirm();
+    }
     loadCandidates({ silent: true });
   }
   document.addEventListener('visibilitychange', () => {
