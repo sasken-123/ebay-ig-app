@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>投稿候補チェック（Instagram/X）</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Cormorant+Garamond:wght@500;600&family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap');
 
   :root{
     --paper:#F2F1EC;
@@ -178,6 +178,10 @@
   .frame-preview-wrap{margin-top:9px;}
   .frame-preview-wrap img{max-width:110px;max-height:110px;border:1px solid var(--line);border-radius:6px;display:block;background:repeating-conic-gradient(#e8e6df 0% 25%, #f5f4ef 0% 50%) 0 0/14px 14px;}
   .frame-preview-empty{font-size:11px;color:var(--ink-soft);}
+  .frame-style-select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px;background:#fff;color:var(--ink);font-family:inherit;}
+  .frame-sample-row{display:flex;gap:10px;margin-top:10px;align-items:flex-end;}
+  .frame-sample-row canvas{border:1px solid var(--line);border-radius:4px;display:block;max-width:46%;height:auto;}
+  .frame-custom-box{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);}
   .btn-frame-clear{margin-top:8px;font-size:11px;padding:6px 10px;}
 </style>
 </head>
@@ -299,17 +303,22 @@
     </div>
 
     <div class="settings-field frame-field">
-      <label>Instagram投稿用の画像に重ねる枠（PNG・透過推奨）</label>
-      <div class="desc-sm">投稿画像を保存するときに、この枠を商品写真の上に自動で重ねます。未設定の間は枠なしで保存されます。あとから何度でも差し替え可能。Xの投稿には画像も枠も使用しません。</div>
-      <div class="frame-upload-row">
-        <input type="file" id="set-frame" accept="image/png" onchange="handleFrameUpload(event)">
+      <label>Instagram投稿画像の枠デザイン</label>
+      <div class="desc-sm">投稿画像を作るときに、商品写真のまわりにこの枠を自動で付けます。写真が縦長・横長でも線の太さや文字の大きさは同じになり、Instagramで切り取られない形（縦4:5〜横1.91:1）に自動で整えます。Xの投稿には画像も枠も使用しません。</div>
+      <select id="set-frame-style" class="frame-style-select" onchange="renderFrameSamples()"></select>
+      <div class="frame-sample-row" id="frame-sample-row"></div>
+      <div class="frame-custom-box" id="frame-custom-box" style="display:none;">
+        <div class="desc-sm">自分で作った枠画像（PNG・透過推奨）を使う場合はここからアップロードします。角の形はそのまま、辺だけを写真の大きさに合わせて伸ばして付けます。未設定の間は「ノワール＆ゴールド」で作ります。</div>
+        <div class="frame-upload-row">
+          <input type="file" id="set-frame" accept="image/png" onchange="handleFrameUpload(event)">
+        </div>
+        <div class="frame-preview-wrap" id="frame-preview-wrap"><span class="frame-preview-empty">未設定</span></div>
+        <button type="button" class="btn-ghost2 btn-frame-clear" id="btn-frame-clear" onclick="clearFrame()" style="display:none;">枠画像を削除</button>
       </div>
-      <div class="frame-preview-wrap" id="frame-preview-wrap"><span class="frame-preview-empty">未設定（枠なしで保存されます）</span></div>
-      <button type="button" class="btn-ghost2 btn-frame-clear" id="btn-frame-clear" onclick="clearFrame()" style="display:none;">枠を削除</button>
     </div>
 
     <div class="settings-note">
-      抽出条件・投稿先アカウント名はGAS Web Appに送信し、PropertiesServiceに保存されます（次回の自動抽出から反映）。枠画像はサイズの都合上PropertiesServiceには保存できないため、この端末のブラウザ内にのみ保存されます。別の端末（PCとスマホなど）を使う場合は、それぞれの端末で枠画像を再アップロードしてください。
+      抽出条件・投稿先アカウント名・枠デザインはGAS Web Appに送信し、PropertiesServiceに保存されます（別の端末でも同じ設定になります）。アップロードした枠画像もGAS側に保存され、他の端末で開いたときに自動で読み込まれます。
     </div>
 
     <div class="settings-actions">
@@ -441,7 +450,8 @@
     inactivityStopDays: 14, // この日数、操作がなければ自動取得を停止する
     xCharLimit: 280,   // X投稿文の文字数上限（公式ルール。将来変わった場合に備えて設定可能にした）
     igCharLimit: 2200, // Instagram投稿文の文字数上限（公式のキャプション上限。同上）
-    triggerHour: 6     // 毎日の自動実行（dailyRun）の時刻。0-23（2026-09-05追加）
+    triggerHour: 6,    // 毎日の自動実行（dailyRun）の時刻。0-23（2026-09-05追加）
+    frameStyle: 'noir' // Instagram投稿画像の枠デザイン（FRAME_STYLES参照。2026-12-07追加）
   };
 
   let CANDIDATES = [];
@@ -1103,16 +1113,227 @@
     ctx.drawImage(img, 0, 0, img.width, img.height, dx, dy, dw, dh);
   }
 
-  // 【2026-09-23変更】以前は1080×1080の正方形に強制していたため、余白（contain）か
-  // 見切れ（cover）のどちらかが必ず発生していた。「余白なしで元の縦横比のまま」という
-  // 要望を受け、正方形への変換自体をやめ、商品写真そのものの縦横比を保ったまま
-  // 長辺を1080pxに合わせて書き出す方式に変更。枠画像も同じ縦横比に合わせて
-  // 引き伸ばして重ねる（枠は元が正方形想定の線幅の細い枠のため、多少の引き伸ばしでも
-  // 見た目への影響は小さい）。
+  // ------------------------------------------------------------------
+  // 投稿画像の枠（2026-12-07作り直し）
+  // 以前はアップロードした正方形の枠画像（PNG）を写真の縦横比に合わせて引き伸ばして
+  // 重ねていたため、縦長・横長の写真では線の太さが上下と左右で変わり、枠が均一に
+  // ならなかった。またInstagramは縦4:5より縦長（横1.91:1より横長）の画像を投稿時に
+  // 自動で切り取るため、枠の上下が切れることがあった。
+  // 今は枠をプログラムで描き、線の太さ・文字の大きさを固定の基準で決める（どの形の写真でも、
+  // どの投稿でも同じ）。さらにInstagramで切り取られない縦横比（4:5〜1.91:1）に収まるよう、
+  // はみ出す分だけ左右（または上下）に余白を足してから枠を描く。
+  // デザインは⚙️設定で選ぶ（settings.frameStyle、既定はノワール＆ゴールド）。
+  // アップロードした枠画像を使う場合も、角はそのまま・辺だけを伸ばす「9分割」で描く。
+  // ------------------------------------------------------------------
+  const FRAME_NAVY = '#1F3A5F';
+  const FRAME_CREAM = '#F6F1E7';
+  const FRAME_SUN = '#F2B33D';
+  const FRAME_GOLD = '#B8995A';
+  const FRAME_SERIF = '"Cormorant Garamond", "Times New Roman", serif';
+  const FRAME_SANS = '"Barlow Condensed", "Arial Narrow", sans-serif';
+  const FRAME_SHOP_NAME = 'SUNSUN JAPAN';
+  const DEFAULT_FRAME_STYLE = 'noir';
+  // mat：写真のまわりの余白、band：下の文字欄（どちらも基準864pxに対する割合）、bg：余白の色
+  const FRAME_STYLES = {
+    noir:      { label: 'ノワール＆ゴールド', mat: 0.05,  band: 0.10,  bg: '#121212' },
+    white:     { label: 'ホワイト・ミニマル', mat: 0.065, band: 0.07, bg: '#FFFFFF' },
+    ivory:     { label: 'アイボリー・クラシック', mat: 0.06,  band: 0.10,  bg: '#F3EEE4' },
+    gallery:   { label: 'ギャラリー・マット（紺）', mat: 0.055, band: 0.085, bg: FRAME_CREAM },
+    classic:   { label: 'ネイビー・クラシック', mat: 0, band: 0, bg: FRAME_CREAM },
+    sunflower: { label: 'サンフラワー', mat: 0, band: 0, bg: FRAME_NAVY },
+    custom:    { label: 'アップロードした枠画像', mat: 0, band: 0, bg: FRAME_CREAM },
+    none:      { label: '枠なし', mat: 0, band: 0, bg: '#FFFFFF' }
+  };
+  const IG_MIN_RATIO = 0.8;   // 縦4:5
+  const IG_MAX_RATIO = 1.91;  // 横1.91:1
+  const FRAME_UNIT = 864;     // 太さ・文字の大きさの基準（長辺1080の8割）
+
+  function currentFrameStyle(){
+    const k = settings.frameStyle;
+    if (k === 'custom' && !frameDataUrl) return DEFAULT_FRAME_STYLE; // 枠画像が未設定なら既定のデザイン
+    return FRAME_STYLES[k] ? k : DEFAULT_FRAME_STYLE;
+  }
+
+  function loadImageEl(src, cors){
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      if (cors) im.crossOrigin = 'anonymous';
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('画像の読み込みに失敗しました'));
+      im.src = src;
+    });
+  }
+
+  async function ensureFrameFonts(){
+    if (!document.fonts || !document.fonts.load) return;
+    try {
+      await Promise.all([
+        document.fonts.load('600 40px "Cormorant Garamond"'),
+        document.fonts.load('500 40px "Cormorant Garamond"'),
+        document.fonts.load('700 40px "Barlow Condensed"')
+      ]);
+    } catch (e) { /* 読めなければ代わりのフォントで描く */ }
+  }
+
+  // 文字間隔をあけて描く（align：'center' | 'left' | 'right'）
+  function drawSpacedText(ctx, text, x0, cy, spacing, align){
+    const chars = [...text];
+    const widths = chars.map(ch => ctx.measureText(ch).width);
+    const total = widths.reduce((a, b) => a + b, 0) + spacing * (chars.length - 1);
+    let x = align === 'left' ? x0 : align === 'right' ? x0 - total : x0 - total / 2;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    chars.forEach((ch, i) => { ctx.fillText(ch, x, cy); x += widths[i] + spacing; });
+    return total;
+  }
+  function spacedWidth(ctx, text, spacing){
+    return [...text].reduce((a, ch) => a + ctx.measureText(ch).width, 0) + spacing * ([...text].length - 1);
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r){
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawSunflowerMark(ctx, cx, cy, r){
+    ctx.save();
+    ctx.fillStyle = FRAME_SUN;
+    for (let i = 0; i < 12; i++){
+      const a = (Math.PI * 2 * i) / 12;
+      ctx.beginPath();
+      ctx.ellipse(cx + Math.cos(a) * r * 0.62, cy + Math.sin(a) * r * 0.62, r * 0.42, r * 0.17, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#5A3A1A';
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.38, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawEdgeBorder(ctx, W, H, t, color){
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, W, t); ctx.fillRect(0, H - t, W, t);
+    ctx.fillRect(0, 0, t, H); ctx.fillRect(W - t, 0, t, H);
+  }
+
+  // 写真（img）と枠の種類から、投稿用のcanvasを作る
+  async function renderFramedCanvas(img, styleKey, customFrameImg){
+    const st = FRAME_STYLES[styleKey] || FRAME_STYLES[DEFAULT_FRAME_STYLE];
+    await ensureFrameFonts();
+    const sc = 1080 / Math.max(img.width, img.height); // 写真は長い辺を1080pxに
+    const pw = Math.round(img.width * sc), ph = Math.round(img.height * sc);
+    const u = FRAME_UNIT;
+    const mat = Math.round(u * st.mat);
+    const band = Math.round(u * st.band);
+    let W = pw + mat * 2, H = ph + mat * 2 + band;
+    let padX = 0, padY = 0;
+    if (W / H < IG_MIN_RATIO){ padX = Math.ceil((IG_MIN_RATIO * H - W) / 2); }
+    else if (W / H > IG_MAX_RATIO){ padY = Math.ceil((W / IG_MAX_RATIO - H) / 2); }
+    W += padX * 2; H += padY * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = st.bg;
+    ctx.fillRect(0, 0, W, H);
+    const px = padX + mat, py = padY + mat;
+    ctx.drawImage(img, px, py, pw, ph);
+    const bandTop = py + ph, bandH = H - padY - bandTop;
+
+    if (styleKey === 'noir'){
+      const off = Math.round(u * 0.014);
+      ctx.strokeStyle = FRAME_GOLD; ctx.lineWidth = Math.max(2, Math.round(u * 0.0028));
+      ctx.strokeRect(px - off, py - off, pw + off * 2, ph + off * 2);
+      ctx.fillStyle = FRAME_GOLD; ctx.font = '600 ' + Math.round(u * 0.05) + 'px ' + FRAME_SERIF;
+      drawSpacedText(ctx, FRAME_SHOP_NAME, W / 2, bandTop + bandH * 0.42, u * 0.015);
+      ctx.fillStyle = 'rgba(184,153,90,0.8)'; ctx.font = '600 ' + Math.round(u * 0.025) + 'px ' + FRAME_SERIF;
+      drawSpacedText(ctx, 'CURATED IN JAPAN', W / 2, bandTop + bandH * 0.78, u * 0.01);
+    } else if (styleKey === 'white'){
+      const fontA = '600 ' + Math.round(u * 0.032) + 'px ' + FRAME_SERIF, spA = u * 0.012;
+      const fontB = '600 ' + Math.round(u * 0.023) + 'px ' + FRAME_SERIF, spB = u * 0.008;
+      ctx.font = fontA; const wA = spacedWidth(ctx, FRAME_SHOP_NAME, spA);
+      ctx.font = fontB; const wB = spacedWidth(ctx, 'SHIPPED FROM JAPAN', spB);
+      // 写真の幅に収まらない（細長い写真）ときは、左右の余白まで使って並べる
+      let lx = px, rx = px + pw;
+      if (wA + wB + u * 0.05 > pw){ lx = mat; rx = W - mat; }
+      const cyW = bandTop + bandH * 0.52;
+      ctx.fillStyle = '#1A1A1A'; ctx.font = fontA;
+      drawSpacedText(ctx, FRAME_SHOP_NAME, lx, cyW, spA, 'left');
+      ctx.fillStyle = '#7A7A7A'; ctx.font = fontB;
+      drawSpacedText(ctx, 'SHIPPED FROM JAPAN', rx, cyW, spB, 'right');
+    } else if (styleKey === 'ivory'){
+      const o1 = Math.round(u * 0.026), o2 = Math.round(u * 0.016);
+      const goldBottom = bandTop + bandH - (mat - o1); // 下の余白も左右と同じ幅にそろえる
+      ctx.strokeStyle = FRAME_GOLD; ctx.lineWidth = Math.max(2, Math.round(u * 0.003));
+      ctx.strokeRect(px - o1, py - o1, pw + o1 * 2, goldBottom - (py - o1));
+      ctx.strokeStyle = '#2B2B2B'; ctx.lineWidth = Math.max(1, Math.round(u * 0.0016));
+      ctx.strokeRect(px - o2, py - o2, pw + o2 * 2, ph + o2 * 2);
+      ctx.fillStyle = '#2B2B2B'; ctx.font = '600 ' + Math.round(u * 0.044) + 'px ' + FRAME_SERIF;
+      drawSpacedText(ctx, FRAME_SHOP_NAME, W / 2, bandTop + bandH * 0.33, u * 0.012);
+      ctx.fillStyle = FRAME_GOLD; ctx.fillRect(W / 2 - u * 0.04, bandTop + bandH * 0.52, u * 0.08, Math.max(1, Math.round(u * 0.002)));
+      ctx.fillStyle = '#6B6257'; ctx.font = '600 ' + Math.round(u * 0.023) + 'px ' + FRAME_SERIF;
+      let tag = 'CURATED & SHIPPED FROM JAPAN';
+      if (spacedWidth(ctx, tag, u * 0.008) > pw - u * 0.04) tag = 'SHIPPED FROM JAPAN'; // 細長い写真では短い文に
+      drawSpacedText(ctx, tag, W / 2, bandTop + bandH * 0.66, u * 0.008);
+    } else if (styleKey === 'gallery'){
+      const off = Math.round(u * 0.012);
+      ctx.strokeStyle = FRAME_NAVY; ctx.lineWidth = Math.max(2, Math.round(u * 0.004));
+      ctx.strokeRect(px - off, py - off, pw + off * 2, ph + off * 2);
+      ctx.fillStyle = FRAME_NAVY; ctx.font = '700 ' + Math.round(u * 0.038) + 'px ' + FRAME_SANS;
+      drawSpacedText(ctx, FRAME_SHOP_NAME, W / 2, bandTop + off + (bandH - off) * 0.42, u * 0.012);
+      ctx.fillStyle = 'rgba(31,58,95,0.7)'; ctx.font = '600 ' + Math.round(u * 0.019) + 'px ' + FRAME_SANS;
+      drawSpacedText(ctx, 'CURATED & SHIPPED FROM JAPAN', W / 2, bandTop + off + (bandH - off) * 0.75, u * 0.006);
+    } else if (styleKey === 'classic'){
+      const t1 = Math.max(4, Math.round(u * 0.022));
+      drawEdgeBorder(ctx, W, H, t1, FRAME_NAVY);
+      const gap = Math.round(u * 0.012), t2 = Math.max(2, Math.round(u * 0.004));
+      ctx.strokeStyle = 'rgba(246,241,231,0.95)'; ctx.lineWidth = t2;
+      ctx.strokeRect(t1 + gap + t2 / 2, t1 + gap + t2 / 2, W - 2 * (t1 + gap) - t2, H - 2 * (t1 + gap) - t2);
+      ctx.font = '700 ' + Math.round(u * 0.03) + 'px ' + FRAME_SANS;
+      const sp = u * 0.006, tw = spacedWidth(ctx, FRAME_SHOP_NAME, sp);
+      const tagW = tw + u * 0.06, tagH = u * 0.05, tagX = (W - tagW) / 2, tagY = H - t1 - tagH * 0.55;
+      ctx.fillStyle = FRAME_NAVY; roundRectPath(ctx, tagX, tagY, tagW, tagH, tagH / 2); ctx.fill();
+      ctx.fillStyle = FRAME_CREAM; drawSpacedText(ctx, FRAME_SHOP_NAME, W / 2, tagY + tagH / 2 + u * 0.001, sp);
+    } else if (styleKey === 'sunflower'){
+      const t = Math.max(6, Math.round(u * 0.03));
+      drawEdgeBorder(ctx, W, H, t, FRAME_NAVY);
+      ctx.font = '700 ' + Math.round(u * 0.034) + 'px ' + FRAME_SANS;
+      const sp = u * 0.005, tw = spacedWidth(ctx, FRAME_SHOP_NAME, sp);
+      const tagH = u * 0.064, tagW = tw + tagH + u * 0.05, x0 = t * 0.5, y0 = t * 0.5;
+      ctx.fillStyle = FRAME_SUN; roundRectPath(ctx, x0, y0, tagW, tagH, tagH * 0.22); ctx.fill();
+      ctx.fillStyle = FRAME_NAVY; ctx.beginPath(); ctx.arc(x0 + tagH * 0.55, y0 + tagH / 2, tagH * 0.36, 0, Math.PI * 2); ctx.fill();
+      drawSunflowerMark(ctx, x0 + tagH * 0.55, y0 + tagH / 2, tagH * 0.36);
+      ctx.fillStyle = FRAME_NAVY; drawSpacedText(ctx, FRAME_SHOP_NAME, x0 + tagH + u * 0.02, y0 + tagH / 2 + u * 0.002, sp, 'left');
+      ctx.font = '700 ' + Math.round(u * 0.024) + 'px ' + FRAME_SANS;
+      const label = 'SHIPS FROM JAPAN', sp2 = u * 0.004, tw2 = spacedWidth(ctx, label, sp2);
+      const h2 = u * 0.046, w2 = tw2 + u * 0.05;
+      ctx.fillStyle = FRAME_CREAM; roundRectPath(ctx, W - t * 0.5 - w2, H - t * 0.5 - h2, w2, h2, h2 / 2); ctx.fill();
+      ctx.fillStyle = FRAME_NAVY; drawSpacedText(ctx, label, W - t * 0.5 - w2 / 2, H - t * 0.5 - h2 / 2 + u * 0.001, sp2);
+    } else if (styleKey === 'custom' && customFrameImg){
+      // アップロードした枠画像を9分割で描く（角は縦横の比率を保ち、辺だけを伸ばす）
+      const fw = customFrameImg.width, fh = customFrameImg.height;
+      const s = Math.round(Math.min(fw, fh) * 0.12);
+      const d = Math.round(s * (Math.min(W, H) / Math.min(fw, fh)));
+      [
+        [0, 0, s, s, 0, 0, d, d], [fw - s, 0, s, s, W - d, 0, d, d],
+        [0, fh - s, s, s, 0, H - d, d, d], [fw - s, fh - s, s, s, W - d, H - d, d, d],
+        [s, 0, fw - 2 * s, s, d, 0, W - 2 * d, d], [s, fh - s, fw - 2 * s, s, d, H - d, W - 2 * d, d],
+        [0, s, s, fh - 2 * s, 0, d, d, H - 2 * d], [fw - s, s, s, fh - 2 * s, W - d, d, d, H - 2 * d]
+      ].forEach(p => ctx.drawImage(customFrameImg, ...p));
+    }
+    return canvas;
+  }
+
   // 投稿用画像（商品写真＋枠）を作る。結果は商品ごとに取っておき、同じ商品で何度でも使い回す。
   // 戻り値：Promise<{ file: File, framed: boolean }>
   const imageCache = new Map();
-  function imageKey(c){ return c.id + '|' + c.image + '|' + (frameDataUrl ? frameDataUrl.length : 0); }
+  function imageKey(c){
+    const st = currentFrameStyle();
+    return c.id + '|' + c.image + '|' + st + '|' + (st === 'custom' && frameDataUrl ? frameDataUrl.length : 0);
+  }
   function isImageReady(c){ const e = imageCache.get(imageKey(c)); return !!(e && e.file); }
 
   function prepareImage(c){
@@ -1148,47 +1369,24 @@
     btn.textContent = '📤 Instagramで投稿（画像＋文章）';
   }
 
-  function composePostImage(c){
-    return new Promise((resolve, reject) => {
-      const productImg = new Image();
-      productImg.crossOrigin = 'anonymous';
-      productImg.onload = () => {
-        const maxSide = 1080;
-        let w, h;
-        if (productImg.width >= productImg.height) {
-          w = maxSide;
-          h = Math.round(maxSide * productImg.height / productImg.width);
-        } else {
-          h = maxSide;
-          w = Math.round(maxSide * productImg.width / productImg.height);
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = w; canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(productImg, 0, 0, w, h);
-        const toFile = (framed) => canvas.toBlob(blob => {
-          if (!blob){ reject(new Error('画像の生成に失敗しました')); return; }
-          resolve({ file: new File([blob], 'post-' + c.id + '.jpg', { type: 'image/jpeg' }), framed: framed });
-        }, 'image/jpeg', 0.95);
-        if (frameDataUrl){
-          const frameImg = new Image();
-          frameImg.onload = () => { ctx.drawImage(frameImg, 0, 0, w, h); toFile(true); };
-          frameImg.onerror = () => toFile(false);
-          frameImg.src = frameDataUrl;
-        } else {
-          toFile(false);
-        }
-      };
-      productImg.onerror = () => reject(new Error('商品画像の読み込みに失敗しました'));
-      productImg.src = c.image;
-    });
+  async function composePostImage(c){
+    const productImg = await loadImageEl(c.image, true).catch(() => { throw new Error('商品画像の読み込みに失敗しました'); });
+    let style = currentFrameStyle();
+    let customImg = null;
+    if (style === 'custom'){
+      customImg = await loadImageEl(frameDataUrl).catch(() => null);
+      if (!customImg) style = DEFAULT_FRAME_STYLE; // 枠画像が読めなければ既定のデザインで作る
+    }
+    const canvas = await renderFramedCanvas(productImg, style, customImg);
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.95));
+    if (!blob) throw new Error('画像の生成に失敗しました');
+    return { file: new File([blob], 'post-' + c.id + '.jpg', { type: 'image/jpeg' }), framed: style !== 'none' };
   }
 
   // 「🖼️ 画像だけ保存」（従来の方法）
   function compositeAndSaveImage(c){
     prepareImage(c).then(r => {
       if (!r) return;
-      if (!r.framed && frameDataUrl) showToast('枠画像の読み込みに失敗しました。枠なしで保存します', 'skip');
       saveImageFile(r.file, r.framed);
     }).catch(err => showToast(err.message || '画像の生成に失敗しました', 'skip'));
   }
@@ -1363,6 +1561,7 @@
       try { localStorage.setItem(FRAME_STORAGE_KEY, frameDataUrl); } catch (e) { showToast('枠画像の保存容量が大きすぎるかもしれません（この端末では次回消える可能性があります）', 'skip'); }
       renderFramePreview();
       showToast('枠画像を設定しました', 'success');
+      renderFrameSamples();
       syncFrameToServer(frameDataUrl);
     };
     reader.onerror = () => showToast('枠画像の読み込みに失敗しました', 'skip');
@@ -1375,7 +1574,8 @@
     const input = document.getElementById('set-frame');
     if (input) input.value = '';
     renderFramePreview();
-    showToast('枠画像を削除しました（枠なしで保存されます）', 'skip');
+    showToast('枠画像を削除しました', 'skip');
+    renderFrameSamples();
     syncFrameToServer('');
   }
 
@@ -1387,9 +1587,46 @@
       wrap.innerHTML = `<img src="${frameDataUrl}" alt="設定中の枠画像">`;
       clearBtn.style.display = '';
     } else {
-      wrap.innerHTML = `<span class="frame-preview-empty">未設定（枠なしで保存されます）</span>`;
+      wrap.innerHTML = `<span class="frame-preview-empty">未設定</span>`;
       clearBtn.style.display = 'none';
     }
+  }
+
+  // 設定画面の見本：縦長と横長の仮の写真に、選んでいる枠を付けて表示する
+  let frameSampleSeq = 0;
+  function makeSamplePhoto(w, h){
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#D9D4CA'); grad.addColorStop(1, '#A9A295');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.85)';
+    g.font = '600 ' + Math.round(Math.min(w, h) * 0.09) + 'px "IBM Plex Sans JP", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('商品写真', w / 2, h / 2);
+    return cv;
+  }
+  async function renderFrameSamples(){
+    const sel = document.getElementById('set-frame-style');
+    const row = document.getElementById('frame-sample-row');
+    const box = document.getElementById('frame-custom-box');
+    if (!sel || !row) return;
+    const key = FRAME_STYLES[sel.value] ? sel.value : DEFAULT_FRAME_STYLE;
+    if (box) box.style.display = key === 'custom' ? '' : 'none';
+    const seq = ++frameSampleSeq;
+    let style = key, customImg = null;
+    if (key === 'custom'){
+      customImg = frameDataUrl ? await loadImageEl(frameDataUrl).catch(() => null) : null;
+      if (!customImg) style = DEFAULT_FRAME_STYLE;
+    }
+    const canvases = [];
+    for (const [w, h] of [[800, 1200], [1200, 800]]){
+      canvases.push(await renderFramedCanvas(makeSamplePhoto(w, h), style, customImg));
+    }
+    if (seq !== frameSampleSeq) return; // 途中で選び直された
+    row.innerHTML = '';
+    canvases.forEach(cv => { cv.style.width = (cv.width >= cv.height ? 46 : 30) + '%'; row.appendChild(cv); });
   }
 
   function render(){
@@ -1621,7 +1858,13 @@
     document.getElementById('set-x-limit').value = settings.xCharLimit;
     document.getElementById('set-ig-limit').value = settings.igCharLimit;
     document.getElementById('set-trigger-hour').value = settings.triggerHour;
+    const styleSel = document.getElementById('set-frame-style');
+    if (!styleSel.options.length){
+      styleSel.innerHTML = Object.keys(FRAME_STYLES).map(k => `<option value="${k}">${FRAME_STYLES[k].label}${k === DEFAULT_FRAME_STYLE ? '（おすすめ）' : ''}</option>`).join('');
+    }
+    styleSel.value = FRAME_STYLES[settings.frameStyle] ? settings.frameStyle : DEFAULT_FRAME_STYLE;
     renderFramePreview();
+    renderFrameSamples();
     document.getElementById('settings-overlay').classList.add('open');
   }
   function closeSettings(){
@@ -1637,7 +1880,8 @@
       inactivityStopDays: Number(document.getElementById('set-inactivity').value) || 14,
       xCharLimit: Number(document.getElementById('set-x-limit').value) || 280,
       igCharLimit: Number(document.getElementById('set-ig-limit').value) || 2200,
-      triggerHour: Math.min(23, Math.max(0, Number(document.getElementById('set-trigger-hour').value)))
+      triggerHour: Math.min(23, Math.max(0, Number(document.getElementById('set-trigger-hour').value))),
+      frameStyle: document.getElementById('set-frame-style').value || DEFAULT_FRAME_STYLE
     };
     if (isNaN(updated.triggerHour)) updated.triggerHour = settings.triggerHour;
     settings = Object.assign({}, settings, updated);
