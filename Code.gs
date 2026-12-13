@@ -43,6 +43,7 @@ var PROP = {
   FRAME_IMAGE_CHUNK_PREFIX: 'FRAME_IMAGE_CHUNK_', // 投稿画像に重ねる枠（チャンク分割。2026-09-24追加）
   FRAME_IMAGE_CHUNK_COUNT: 'FRAME_IMAGE_CHUNK_COUNT',
   RUN_STATUS: 'RUN_STATUS_JSON', // 候補作成（dailyRun）の実行状況。🔄の完了確認に使う（2026-10-11追加）
+  PORTAL_KEY: 'PORTAL_KEY', // eBayツール入口（最安値チェックのサーバー）が件数を読むための合言葉（2026-12-13追加）
 };
 
 // 承認アプリ本体（GitHub Pages）のURL。メール通知のリンク先はここにする
@@ -56,7 +57,7 @@ var APPROVAL_APP_URL = 'https://sasken-123.github.io/ebay-ig-app/';
 // 新しくし、承認アプリ（index.html）のEXPECTED_CODE_VERSIONと必ず同じ値にそろえる。
 // アプリを開いた時にこの値が食い違っていると、アプリがローダーに「GitHubの最新Code.gsを
 // 取り込んで」と依頼する。
-var CODE_VERSION = '2026-11-10.1';
+var CODE_VERSION = '2026-12-13.1';
 
 var DEFAULT_SETTINGS = {
   days: 10,
@@ -1388,6 +1389,9 @@ function checkAccessPassword(pw) {
 // Web App エンドポイント（承認アプリから呼ばれる。要件定義2章）
 // ===================================================================
 function doGet(e) {
+  // eBayツール入口用の件数窓口（?m=count&key=合言葉）。アプリのパスワードは使わず、
+  // 「アプリを使った」の記録（recordActivity）もしない（2026-12-13追加。portalCount_参照）
+  if (e && e.parameter && e.parameter.m === 'count') return portalCount_(e.parameter.key);
   var pw = e.parameter && e.parameter.pw;
   if (!checkAccessPassword(pw)) {
     return jsonResponse({ error: 'unauthorized' });
@@ -1458,7 +1462,69 @@ function doPost(e) {
     }
   }
 
+  if (body.action === 'getPortalKey') {
+    // ⚙️設定画面の「入口用の合言葉を表示」から呼ばれる（アプリのパスワードで認証済み）。
+    // まだ無ければここで作る（2026-12-13追加）
+    return jsonResponse({ ok: true, key: getOrCreatePortalKey_(false) });
+  }
+  if (body.action === 'resetPortalKey') {
+    return jsonResponse({ ok: true, key: getOrCreatePortalKey_(true) });
+  }
   return jsonResponse({ ok: false, error: 'unknown action' });
+}
+
+// ===================================================================
+// eBayツール入口（最安値チェックのサーバー）向けの件数窓口（2026-12-13追加）
+// 入口のサーバーが裏で GET <Web AppのURL>?m=count&key=<合言葉> を呼び、
+// 「候補◯件」を表示する。数字だけを返し、枠画像などの大きなデータは返さない。
+// ・合言葉はアプリのパスワードとは別。スクリプトプロパティ PORTAL_KEY に保存し、
+//   ⚙️設定画面（アプリのパスワードで認証）から表示・作り直しができる。
+//   この窓口では件数しか見られない（投稿の記録・設定の変更などはできない）。
+// ・recordActivity() を呼ばない：入口を開くだけで「アプリを使った」扱いになると、
+//   しばらく使わないと自動取得を止める節約機能が働かなくなるため。
+// ・PORTAL_KEY が未設定の間は常に {ok:false, error:'key'}（誰も読めない）。
+// ===================================================================
+function portalCount_(key) {
+  var stored = PropertiesService.getScriptProperties().getProperty(PROP.PORTAL_KEY);
+  if (!stored || !safeEqual_(String(key || ''), stored)) {
+    return jsonResponse({ ok: false, error: 'key' });
+  }
+  var done = loadDoneIndex_();
+  var remaining = loadTodayCandidates().filter(function (c) {
+    return !isDone_(done, c);
+  }).length;
+  var st = getRunStatusForClient();
+  return jsonResponse({
+    ok: true,
+    candidates: remaining,                       // 今日の未対応の候補数（投稿済み・見送り済みを除く）
+    state: st.state || '',                       // 'done' / 'running' / 'error'（一度も記録がなければ ''）
+    finishedAt: st.finishedAt                    // 前回の完了時刻（日本時間・ISO 8601）
+      ? Utilities.formatDate(new Date(st.finishedAt), 'Asia/Tokyo', "yyyy-MM-dd'T'HH:mm:ssXXX")
+      : '',
+    count: typeof st.count === 'number' ? st.count : 0,          // 前回作った件数
+    poolSize: typeof st.poolSize === 'number' ? st.poolSize : 0, // 条件に合った未投稿の商品数
+    warnings: Array.isArray(st.warnings) ? st.warnings.length : 0 // 注意の件数
+  });
+}
+
+// 合言葉を返す（無ければ作る）。reset=true なら作り直す（古い合言葉は使えなくなる）。
+// UUID（ランダム）2つをつなげた64文字の英数字。
+function getOrCreatePortalKey_(reset) {
+  var props = PropertiesService.getScriptProperties();
+  var key = props.getProperty(PROP.PORTAL_KEY);
+  if (!key || reset) {
+    key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+    props.setProperty(PROP.PORTAL_KEY, key);
+  }
+  return key;
+}
+
+// 文字列の比較（一致しない位置で早く終わらないようにする）
+function safeEqual_(a, b) {
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 function jsonResponse(obj) {

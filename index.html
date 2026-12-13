@@ -166,6 +166,9 @@
   .settings-field .unit{font-size:12.5px;color:var(--ink-soft);}
   .settings-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:6px;}
   .btn-ghost2{background:var(--card);color:var(--ink);border:1px solid var(--line);}
+  .portal-key-box{margin-top:8px;font-size:11px;line-height:1.6;}
+  .portal-key-box code{display:block;word-break:break-all;background:var(--gray-bg);border-radius:4px;padding:6px 8px;margin:2px 0 6px;font-family:'IBM Plex Mono',monospace;font-size:11px;user-select:all;}
+  .portal-key-actions{display:flex;gap:8px;flex-wrap:wrap;}
   .btn-primary2{background:var(--ink);color:#fff;}
   .settings-note{font-size:10.5px;color:var(--ink-soft);background:var(--gray-bg);border-radius:5px;padding:8px 10px;margin-top:4px;line-height:1.5;}
 
@@ -321,6 +324,20 @@
       抽出条件・投稿先アカウント名・枠デザインはGAS Web Appに送信し、PropertiesServiceに保存されます（別の端末でも同じ設定になります）。アップロードした枠画像もGAS側に保存され、他の端末で開いたときに自動で読み込まれます。
     </div>
 
+    <div class="settings-field">
+      <label>eBayツール入口用の合言葉（「候補◯件」の表示用）</label>
+      <div class="desc-sm">最安値チェックの入口ページに今日の候補数を出すための合言葉です。入口のサーバーの設定画面にだけ貼ってください。アプリのパスワードとは別物で、件数を見ること以外には使えません。</div>
+      <button type="button" class="btn-ghost2" onclick="showPortalKey(false)">合言葉を表示</button>
+      <div class="portal-key-box" id="portal-key-box" style="display:none;">
+        URL<code id="portal-url"></code>
+        合言葉<code id="portal-key"></code>
+        <div class="portal-key-actions">
+          <button type="button" class="btn-ghost2" onclick="copyPortalKey()">合言葉をコピー</button>
+          <button type="button" class="btn-ghost2" onclick="showPortalKey(true)">作り直す</button>
+        </div>
+      </div>
+    </div>
+
     <div class="settings-actions">
       <button class="btn-ghost2" onclick="closeSettings()">キャンセル</button>
       <button class="btn-primary2" onclick="saveSettings()">保存</button>
@@ -416,7 +433,7 @@
   // アプリを開いた時にGAS側のバージョンが違っていれば、GASに「GitHub上の最新Code.gsで
   // 本体を取り込み直して」と依頼する。これにより、index.htmlとCode.gsをGitHubにアップロードする
   // だけで、GASエディタでの貼り付け・デプロイが不要になる（GAS側のローダー参照）。
-  const EXPECTED_CODE_VERSION = '2026-11-10.1';
+  const EXPECTED_CODE_VERSION = '2026-12-13.1';
 
   // ------------------------------------------------------------------
   // アクセス制御（要件定義9章）。GAS側のACCESS_PASSWORDと照合する簡易パスワード。
@@ -1866,6 +1883,32 @@
     renderFramePreview();
     renderFrameSamples();
     document.getElementById('settings-overlay').classList.add('open');
+  }
+  // eBayツール入口用の合言葉を表示（無ければGAS側で作られる）。reset=trueで作り直す（2026-12-13追加）
+  async function showPortalKey(reset){
+    if (reset && !confirm('合言葉を作り直すと、入口のサーバーに貼った今の合言葉は使えなくなります（新しい合言葉を貼り直すまで件数が出ません）。作り直しますか？')) return;
+    try {
+      const res = await fetch(GAS_WEB_APP_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: reset ? 'resetPortalKey' : 'getPortalKey', pw: appPassword })
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (data && data.error === 'unauthorized'){ showToast('パスワードが無効です。画面を開き直してください', 'skip'); return; }
+      if (!data || !data.ok || !data.key){ showToast('サーバーの更新待ちです。1〜2分後にもう一度押してください', 'skip'); return; }
+      document.getElementById('portal-url').textContent = GAS_WEB_APP_URL;
+      document.getElementById('portal-key').textContent = data.key;
+      document.getElementById('portal-key-box').style.display = '';
+      if (reset) showToast('合言葉を作り直しました。入口のサーバーに貼り直してください', 'success');
+    } catch (err) {
+      showToast('合言葉を取得できませんでした（通信環境を確認してください）', 'skip');
+    }
+  }
+  function copyPortalKey(){
+    const key = document.getElementById('portal-key').textContent;
+    if (!key) return;
+    (navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(key) : Promise.reject())
+      .then(() => showToast('合言葉をコピーしました', 'success'), () => showToast('コピーできませんでした。長押しで選択してください', 'skip'));
   }
   function closeSettings(){
     document.getElementById('settings-overlay').classList.remove('open');
